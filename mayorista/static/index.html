@@ -813,7 +813,10 @@ $("hojaPedido").addEventListener("click", (e) => {
     try { navigator.clipboard.writeText(CFG.aliasPago).then(() => { b.textContent = "¡Copiado!"; }, () => { b.textContent = "Copialo a mano"; }); } catch (err) { b.textContent = "Copialo a mano"; }
   }
   if (e.target.closest("#copiar")) {
-    const nota = $("notaCopia"); registrarPedido();
+    const nota = $("notaCopia");
+    /* Copiar frena igual que el botón de WhatsApp: si falta algo, no se copia ni se guarda. */
+    if (!puedeEnviar()) { nota.textContent = textoEnviar() + "."; return; }
+    registrarPedido();
     try { navigator.clipboard.writeText(mensaje()).then(() => { nota.textContent = "Pedido copiado. Pegalo en el WhatsApp."; }, () => { nota.textContent = "No se pudo copiar. Usá el botón de WhatsApp."; }); }
     catch (err) { nota.textContent = "No se pudo copiar. Usá el botón de WhatsApp."; }
   }
