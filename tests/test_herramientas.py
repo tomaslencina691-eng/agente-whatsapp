@@ -282,6 +282,40 @@ def test_pedir_una_camiseta_de_un_equipo_trae_los_modelos_de_ese_equipo_con_stoc
     assert "PSG" not in texto and "INTER" not in texto
 
 
+def _catalogo_de_boca(monkeypatch):
+    monkeypatch.setenv("TIENDANUBE_STORE_ID", "1")
+    monkeypatch.setenv("TIENDANUBE_ACCESS_TOKEN", "x")
+    catalogo = [
+        camiseta(1, "Boca Juniors - Titular 26/27"),  # versión jugador, agotada en el mayorista
+        camiseta(2, "Boca Alternativa 26/27"),
+        camiseta(3, "Boca 26/27"),  # la titular G5: el nombre no lo dice
+        camiseta(4, "Boca Tercera 26/27"),
+        *[camiseta(10 + i, n) for i, n in enumerate(["River 26/27", "Barcelona 26/27", "Chelsea titular 26/27", "PSG Alternativa", "Inter Miami", "Racing"])],
+    ]
+    monkeypatch.setattr(herramientas, "_catalogo_completo", lambda: catalogo)
+    monkeypatch.setattr(herramientas, "_stock_mayorista", lambda: {1: {"M": 0}, 2: {"M": 4}, 3: {"M": 14, "L": 3, "XL": 5}, 4: {"L": 2}})
+
+
+def test_la_titular_sin_titular_en_el_nombre_aparece_primero_si_tiene_stock(monkeypatch):
+    """Caso real: con «Boca titular en XL» ganaba la versión jugador agotada y el agente decía
+    que no había XL, cuando «Boca 26/27» (la titular G5) tenía 5."""
+    _catalogo_de_boca(monkeypatch)
+
+    resultados = herramientas._buscar_en_catalogo("boca titular xl", stock=herramientas._stock_mayorista())
+
+    assert resultados[0]["name"]["es"] == "Boca 26/27"
+    nombres = [p["name"]["es"] for p in resultados]
+    assert "Boca Alternativa 26/27" not in nombres[:2], "la alternativa no es la titular"
+
+
+def test_suplente_encuentra_la_alternativa(monkeypatch):
+    _catalogo_de_boca(monkeypatch)
+
+    resultados = herramientas._buscar_en_catalogo("boca suplente rayada", stock=herramientas._stock_mayorista())
+
+    assert resultados[0]["name"]["es"] == "Boca Alternativa 26/27"
+
+
 def test_con_solo_camiseta_la_busqueda_sigue_funcionando(monkeypatch):
     assert herramientas._palabras_de_la_consulta("camiseta") == ["camiseta"]
     assert herramientas._palabras_de_la_consulta("¡Hola! ¿Tenés camisetas de River?") == ["river"]

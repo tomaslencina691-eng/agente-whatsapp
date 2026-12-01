@@ -42,6 +42,20 @@ def test_armar_la_primera_respuesta():
     assert bienvenida.armar("", "De Boca hay M.") == "De Boca hay M."
 
 
+def test_la_respuesta_va_entre_el_saludo_y_el_resto_de_la_bienvenida():
+    """«¿Hay stock de Boca?»: primero el saludo, enseguida lo de Boca y abajo catálogo y precios."""
+    b = "¡Hola! Soy Tomi.\n\n🛒 Catálogo: https://mayoristasf.digital\n\n💰 Precios: G5 $26.000"
+    assert bienvenida.armar(b, "De Boca 26/27 hay M, L y XL.") == (
+        "¡Hola! Soy Tomi.\n\nDe Boca 26/27 hay M, L y XL.\n\n🛒 Catálogo: https://mayoristasf.digital\n\n💰 Precios: G5 $26.000"
+    )
+    assert bienvenida.armar(b, "[sin_respuesta]") == b, "si solo saludó, la bienvenida va entera y tal cual"
+
+
+def test_el_aviso_pide_responder_siempre_lo_que_pregunto():
+    assert "respondelo siempre" in bienvenida.AVISO
+    assert "únicamente saludó" in bienvenida.AVISO
+
+
 def test_el_pedido_de_la_web_no_corresponde():
     assert not bienvenida.corresponde("PEDIDO MAYORISTA A-1")
     assert bienvenida.corresponde("hola")
@@ -52,6 +66,8 @@ def test_el_prompt_del_repositorio_tiene_la_bienvenida():
     b = bienvenida.extraer(texto)
     assert b.startswith("¡Hola! ¿Cómo estás?")
     assert "mayoristasf.digital" in b and "[FIN" not in b
+    saludo = b.partition("\n\n")[0]
+    assert "Tomi" in saludo and "mayoristasf.digital" not in saludo, "el primer párrafo es solo el saludo"
 
 
 # -- De punta a punta, por el webhook ------------------------------------------------

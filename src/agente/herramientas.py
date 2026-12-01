@@ -437,13 +437,26 @@ PALABRAS_VACIAS = {
 # afuera de la respuesta y el agente decía que de Boca no quedaba nada.
 PALABRAS_GENERICAS = {"camiseta", "camisetas", "remera", "remeras", "camisa", "casaca", "prenda", "prendas"}
 
+# El talle no dice qué modelo es (los nombres no lo llevan) y "xl" se parecía un
+# poco a "titular", lo que desempataba mal entre dos Boca: se saca de la consulta.
+TALLES_SUELTOS = {"xs", "s", "m", "l", "xl", "xxl", "xxxl", "2xl", "3xl", "4xl", "talle", "talles"}
+
+# La titular casi nunca lo dice en el nombre ("Boca 26/27" es la titular G5): un
+# modelo que no se presenta como otra versión cuenta como titular. Caso real:
+# con "boca titular en XL" ganaba "Boca Juniors Titular" (sin stock) y el agente
+# decía que no había XL, cuando "Boca 26/27" tenía.
+PALABRAS_TITULAR = {"titular", "local", "primera"}
+OTRAS_VERSIONES = {"alternativa", "alt", "suplente", "visitante", "segunda", "tercera", "retro", "arquero", "entrenamiento"}
+# Cómo dicen los clientes la camiseta alternativa: "Boca suplente" es "Boca Alternativa 26/27".
+SINONIMOS_VERSION = {"suplente": "alternativa", "visitante": "alternativa", "segunda": "alternativa", "alt": "alternativa"}
+
 
 def _palabras_de_la_consulta(consulta: str) -> list[str]:
     """Las palabras que dicen qué se busca: sin signos pegados, saludos ni relleno."""
     palabras = []
     for palabra in _normalizar(consulta).split():
         palabra = palabra.strip(".,;:!?¿¡()\"'*_-")
-        if palabra and palabra not in PALABRAS_VACIAS and not palabra.startswith("hola"):
+        if palabra and palabra not in PALABRAS_VACIAS and palabra not in TALLES_SUELTOS and not palabra.startswith("hola"):
             palabras.append(palabra)
     return [p for p in palabras if p not in PALABRAS_GENERICAS] or palabras
 
@@ -614,12 +627,20 @@ def _puntaje(consulta: str, producto: dict, frecuencia: dict[str, int], total: i
     if not palabras_consulta or not palabras_producto:
         return 0.0
 
+    versiones_del_producto = {SINONIMOS_VERSION.get(p, p) for p in palabras_producto}
+    es_titular = not (versiones_del_producto & OTRAS_VERSIONES)
+
     pares = []
     for palabra in palabras_consulta:
-        similitud = max(
-            difflib.SequenceMatcher(None, palabra, otra).ratio()
-            for otra in palabras_producto
-        )
+        if palabra in PALABRAS_TITULAR and es_titular:
+            similitud = 1.0  # ver PALABRAS_TITULAR
+        elif SINONIMOS_VERSION.get(palabra) in versiones_del_producto:
+            similitud = 1.0  # "suplente" encuentra "alternativa"
+        else:
+            similitud = max(
+                difflib.SequenceMatcher(None, palabra, otra).ratio()
+                for otra in palabras_producto
+            )
         pares.append((similitud, _rareza(palabra, frecuencia, total)))
 
     suma_pesos = sum(peso for _, peso in pares)
