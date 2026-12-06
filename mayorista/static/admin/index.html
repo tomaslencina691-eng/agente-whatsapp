@@ -365,7 +365,7 @@ details.np-mas .cuerpo { display: grid; gap: 12px; padding-top: 12px; }
   <!-- MODELOS DE LA TIENDA -->
   <section id="pestanaTienda" hidden><div class="wrap"><div class="panel" style="max-width:900px">
     <h2>Modelos de la tienda</h2>
-    <p class="ayuda">Con el stock compartido prendido, los modelos que publicás en Tiendanube con foto, stock y una categoría de calidad entran solos al mayorista en unos minutos (queda en el Historial como «automático»). Acá aparecen los que todavía no entraron y por qué. Si no querés ofrecer uno, tocá «Ignorar» y no entra.</p>
+    <p class="ayuda">Con el stock compartido prendido, los modelos que publicás en Tiendanube con foto, stock y una categoría de calidad entran solos al mayorista en unos minutos (queda en el Historial como «automático»). Acá aparecen los que todavía no entraron y por qué. Si no querés ofrecer uno, tocá «Ignorar» o tildalo en «Modelos que no van al mayorista».</p>
     <div class="herramientas" style="padding-block:0">
       <button class="btn fuerte" id="btnBuscarNuevos" type="button">Buscar modelos nuevos</button>
       <span class="estado" id="revisadoTienda"></span>
@@ -378,10 +378,15 @@ details.np-mas .cuerpo { display: grid; gap: 12px; padding-top: 12px; }
       <div id="listaNoEntran" style="display:grid;gap:6px"></div>
     </div>
 
-    <div class="grupo" id="cajaIgnorados" hidden>
-      <b>Ignorados</b>
-      <p class="ayuda">Modelos que decidiste no ofrecer. No vuelven a aparecer como nuevos, salvo que los vuelvas a considerar.</p>
-      <div id="listaIgnorados" style="display:grid;gap:6px"></div>
+    <div class="grupo" id="cajaExcluidos">
+      <b>Modelos que no van al mayorista</b>
+      <p class="ayuda">Tildá los modelos de la tienda que no se tienen que ofrecer por mayor. Un modelo tildado no se sincroniza: no entra solo, no se ve en la web mayorista y el agente no lo ofrece. Se guarda al tildar o destildar; si lo destildás, vuelve a aparecer (su stock no se borra).</p>
+      <div class="herramientas" style="padding-block:0">
+        <input class="buscar" id="exBuscar" type="search" placeholder="Buscar modelo..." autocomplete="off" style="max-width:320px">
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="exSoloTildados"> Ver solo los tildados</label>
+        <span class="espacio"></span><span class="estado" id="exCuenta"></span>
+      </div>
+      <div id="listaExcluidos" class="categorias" style="display:grid;grid-template-columns:1fr;gap:4px;max-height:420px;overflow:auto"><p class="ayuda">Cargando...</p></div>
     </div>
 
     <div class="grupo" id="cajaFiltros">
@@ -1201,11 +1206,36 @@ async function cargarTienda(refrescar = false) {
     const motivos = Object.entries(d.no_entran).filter(([, lista]) => lista.length);
     $("cajaNoEntran").hidden = !motivos.length;
     $("listaNoEntran").innerHTML = motivos.map(([k, lista]) => `<details><summary><b>${lista.length}</b> · ${MOTIVOS[k][0]}</summary><p class="ayuda" style="margin:6px 0">${MOTIVOS[k][1]}</p><div class="detalle" style="padding-left:14px;color:var(--suave);font-size:13px">${lista.map((r) => `<div>${esc(r.nombre)}</div>`).join("")}</div></details>`).join("");
-    $("cajaIgnorados").hidden = !d.ignorados.length;
-    $("listaIgnorados").innerHTML = d.ignorados.map((i) => `<div class="fila-ignorado" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>${esc(i.nombre)}</span><span class="espacio"></span><button class="btn chico" data-restaurar="${i.id}">Volver a considerar</button></div>`).join("");
   } catch (e) { caja.innerHTML = `<p class="ayuda">No se pudo cargar: ${esc(e.message)}</p>`; }
-  cargarFiltros();
+  cargarFiltros(); cargarExcluidos();
 }
+/* ---------- modelos que no van al mayorista ---------- */
+let EXCLUIDOS = [];
+async function cargarExcluidos() {
+  try { EXCLUIDOS = (await api("/tienda/modelos")).modelos; pintarExcluidos(); }
+  catch (e) { $("listaExcluidos").innerHTML = `<p class="ayuda">No se pudieron cargar: ${esc(e.message)}</p>`; }
+}
+function pintarExcluidos() {
+  const q = $("exBuscar").value.trim().toLowerCase(), solo = $("exSoloTildados").checked;
+  const lista = EXCLUIDOS.filter((m) => (!q || m.nombre.toLowerCase().includes(q)) && (!solo || m.excluido));
+  // Los tildados primero, así se ve de un vistazo qué queda afuera.
+  lista.sort((a, b) => (b.excluido - a.excluido) || a.nombre.localeCompare(b.nombre, "es"));
+  $("exCuenta").textContent = `${EXCLUIDOS.filter((m) => m.excluido).length} tildados de ${EXCLUIDOS.length}`;
+  $("listaExcluidos").innerHTML = lista.length ? lista.map((m) => `<label><input type="checkbox" data-excluir="${m.id}" ${m.excluido ? "checked" : ""}> ${esc(m.nombre)} <span class="ayuda">${m.incluido ? "(en el mayorista)" : m.publicado ? "" : "(oculto en la tienda)"}</span></label>`).join("")
+    : '<p class="ayuda">No hay modelos con ese nombre.</p>';
+}
+$("exBuscar").addEventListener("input", pintarExcluidos);
+$("exSoloTildados").addEventListener("change", pintarExcluidos);
+$("listaExcluidos").addEventListener("change", async (e) => {
+  const c = e.target.closest("[data-excluir]"); if (!c) return;
+  const id = Number(c.dataset.excluir), m = EXCLUIDOS.find((x) => x.id === id); c.disabled = true;
+  try {
+    if (c.checked) { await api("/tienda/ignorar", { metodo: "POST", cuerpo: { producto: id } }); aviso(`${m.nombre}: ya no va al mayorista.`); }
+    else { await api("/tienda/restaurar", { metodo: "POST", cuerpo: { producto: id } }); aviso(`${m.nombre}: vuelve al mayorista.`); }
+    m.excluido = c.checked; planillaVieja = true;
+  } catch (err) { c.checked = !c.checked; alert(err.message); }
+  c.disabled = false; pintarExcluidos();
+});
 $("btnBuscarNuevos").addEventListener("click", () => cargarTienda(true));
 $("pestanaTienda").addEventListener("click", async (e) => {
   const inc = e.target.closest("[data-incluir]"), ign = e.target.closest("[data-ignorar]"), res = e.target.closest("[data-restaurar]");
@@ -1232,7 +1262,7 @@ const slug = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,
 async function cargarFiltros() {
   try {
     const d = await api("/tienda/categorias");
-    filtros = d.categorias.map((c) => ({ id: c.id, nombre: c.nombre, tiendanube: [...c.tiendanube] })); disponibles = d.disponibles;
+    filtros = d.categorias.map((c) => ({ id: c.id, nombre: c.nombre, tiendanube: [...c.tiendanube], padre: c.padre || "" })); disponibles = d.disponibles;
     $("msgFiltros").textContent = ""; pintarFiltros();
   } catch (e) { $("listaFiltros").innerHTML = `<p class="ayuda">No se pudieron cargar: ${esc(e.message)}</p>`; }
 }
@@ -1243,12 +1273,19 @@ function pintarFiltros() {
   $("listaFiltros").innerHTML = filtros.length ? filtros.map((f, i) => `<div class="lote"><header>
       <input class="celda" style="width:210px;text-align:left;border-color:var(--linea)" data-nombre="${i}" value="${esc(f.nombre)}" maxlength="40" aria-label="Nombre del filtro">
       <span class="estado">${f.tiendanube.length} ${f.tiendanube.length === 1 ? "categoría" : "categorías"} de la tienda</span><span class="espacio"></span>
+      <label class="ayuda" style="display:flex;gap:6px;align-items:center">Va dentro de <select data-padre="${i}" aria-label="Filtro dentro del que va"><option value="">— (es principal)</option>${filtros.filter((o) => o.id !== f.id && !o.padre).map((o) => `<option value="${esc(o.id)}" ${f.padre === o.id ? "selected" : ""}>${esc(o.nombre)}</option>`).join("")}</select></label>
       <button class="btn chico" data-subir="${i}" ${i === 0 ? "disabled" : ""}>Subir</button><button class="btn chico" data-bajar="${i}" ${i === filtros.length - 1 ? "disabled" : ""}>Bajar</button><button class="btn chico" data-quitar-filtro="${i}">Quitar</button></header>
       <details><summary class="ayuda" style="cursor:pointer">Categorías de la tienda que lo forman</summary><div class="categorias" style="margin-top:8px">${todas.map((c) => `<label><input type="checkbox" data-cat="${i}" value="${esc(c.nombre)}" ${f.tiendanube.includes(c.nombre) ? "checked" : ""}> ${esc(c.nombre)} <span class="ayuda">${c.ya_no ? "(ya no existe en la tienda)" : "(" + c.modelos + ")"}</span></label>`).join("")}</div></details></div>`).join("")
     : '<p class="ayuda">No hay filtros: la web muestra todos los modelos juntos.</p>';
 }
 $("listaFiltros").addEventListener("input", (e) => { const i = e.target.dataset.nombre; if (i !== undefined) filtros[i].nombre = e.target.value; });
 $("listaFiltros").addEventListener("change", (e) => {
+  if (e.target.dataset.padre !== undefined) {
+    const f = filtros[e.target.dataset.padre];
+    // Un filtro que tiene otros adentro no puede ir dentro de otro (hay un solo nivel).
+    if (e.target.value && filtros.some((o) => o.padre === f.id)) { alert(`«${f.nombre}» tiene filtros adentro: no puede ir dentro de otro.`); e.target.value = f.padre; return; }
+    f.padre = e.target.value; pintarFiltros(); return;
+  }
   const i = e.target.dataset.cat; if (i === undefined) return;
   const f = filtros[i]; f.tiendanube = e.target.checked ? [...new Set([...f.tiendanube, e.target.value])] : f.tiendanube.filter((n) => n !== e.target.value);
   e.target.closest(".lote").querySelector(".estado").textContent = `${f.tiendanube.length} ${f.tiendanube.length === 1 ? "categoría" : "categorías"} de la tienda`;
@@ -1257,12 +1294,12 @@ $("listaFiltros").addEventListener("click", (e) => {
   const b = e.target.closest("[data-subir],[data-bajar],[data-quitar-filtro]"); if (!b) return;
   if (b.dataset.subir !== undefined) { const i = Number(b.dataset.subir); [filtros[i - 1], filtros[i]] = [filtros[i], filtros[i - 1]]; }
   else if (b.dataset.bajar !== undefined) { const i = Number(b.dataset.bajar); [filtros[i + 1], filtros[i]] = [filtros[i], filtros[i + 1]]; }
-  else if (confirm("¿Quitar este filtro de la web? Los modelos no se tocan.")) filtros.splice(Number(b.dataset.quitarFiltro), 1);
+  else if (confirm("¿Quitar este filtro de la web? Los modelos no se tocan.")) { const [q] = filtros.splice(Number(b.dataset.quitarFiltro), 1); filtros.forEach((o) => { if (o.padre === q.id) o.padre = ""; }); }
   pintarFiltros();
 });
 $("btnFiltroNuevo").addEventListener("click", () => {
   let id = "filtro", n = 1; while (filtros.some((f) => f.id === id)) id = "filtro-" + ++n;
-  filtros.push({ id, nombre: "Filtro nuevo", tiendanube: [] }); pintarFiltros();
+  filtros.push({ id, nombre: "Filtro nuevo", tiendanube: [], padre: "" }); pintarFiltros();
   const campos = $("listaFiltros").querySelectorAll("[data-nombre]"); const ultimo = campos[campos.length - 1]; if (ultimo) { ultimo.focus(); ultimo.select(); }
 });
 $("btnGuardarFiltros").addEventListener("click", async () => {
@@ -1271,13 +1308,16 @@ $("btnGuardarFiltros").addEventListener("click", async () => {
   for (const f of filtros) {
     f.nombre = f.nombre.trim();
     if (!f.nombre) { msg.textContent = "Todos los filtros necesitan un nombre."; return; }
-    if (vistos.has(f.nombre.toLowerCase())) { msg.textContent = `Hay dos filtros que se llaman «${f.nombre}».`; return; }
-    vistos.add(f.nombre.toLowerCase());
+    // Se pueden repetir nombres dentro de filtros distintos («Lisas» en Jugador y en Retro).
+    const clave = f.padre + "|" + f.nombre.toLowerCase();
+    if (vistos.has(clave)) { msg.textContent = `Hay dos filtros que se llaman «${f.nombre}».`; return; }
+    vistos.add(clave);
   }
   // El id de un filtro nuevo sale de su nombre (los que ya existían conservan el suyo).
-  const usados = new Set();
-  const cuerpo = filtros.map((f) => { let id = /^filtro(-\d+)?$/.test(f.id) ? slug(f.nombre) : f.id; const base = id; let n = 1;
-    while (usados.has(id)) id = base + "-" + ++n; usados.add(id); return { id, nombre: f.nombre, tiendanube: f.tiendanube }; });
+  const usados = new Set(), nuevoId = {};
+  filtros.forEach((f) => { let id = /^filtro(-\d+)?$/.test(f.id) ? slug((filtros.find((o) => o.id === f.padre) || {}).nombre ? (filtros.find((o) => o.id === f.padre).nombre + " " + f.nombre) : f.nombre) : f.id; const base = id; let n = 1;
+    while (usados.has(id)) id = base + "-" + ++n; usados.add(id); nuevoId[f.id] = id; });
+  const cuerpo = filtros.map((f) => ({ id: nuevoId[f.id], nombre: f.nombre, tiendanube: f.tiendanube, padre: f.padre ? nuevoId[f.padre] || "" : "" }));
   $("btnGuardarFiltros").disabled = true;
   try { await api("/tienda/categorias", { metodo: "PUT", cuerpo: { categorias: cuerpo } }); aviso("Filtros guardados."); await cargarFiltros(); msg.className = "mensaje ok"; msg.textContent = "Guardado. La web ya usa estos filtros."; }
   catch (err) { msg.textContent = err.message; }

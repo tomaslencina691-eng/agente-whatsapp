@@ -731,8 +731,14 @@ def test_un_modelo_ignorado_se_puede_volver_a_considerar(sesion):
     assert ids(d["nuevos"]) == [3] and d["ignorados"] == []
 
 
-def test_un_modelo_que_ya_esta_en_el_mayorista_no_se_ignora(sesion):
-    assert sesion.post("/admin/api/tienda/ignorar", json={"producto": 1}, headers=H).status_code == 409
+def test_un_modelo_que_ya_esta_en_el_mayorista_se_puede_excluir_sin_perder_su_stock(sesion, alm, invalidaciones):
+    """«No va al mayorista»: se excluye aunque ya esté incluido; sus filas quedan guardadas."""
+    r = sesion.post("/admin/api/tienda/ignorar", json={"producto": 1}, headers=H)
+
+    assert r.status_code == 200 and invalidaciones, "la web vuelve a leer ya"
+    assert hay(alm, 1, "L") == 3, "no se borra el stock"
+    modelos = {m["id"]: m for m in sesion.get("/admin/api/tienda/modelos").json()["modelos"]}
+    assert modelos[1]["excluido"] and modelos[1]["incluido"]
 
 
 def test_incluir_un_modelo_ignorado_lo_saca_de_ignorados(sesion):
@@ -779,7 +785,7 @@ def test_los_filtros_arrancan_con_los_de_negocio_json(sesion):
     d = sesion.get("/admin/api/tienda/categorias").json()
 
     assert d["categorias"] == FILTROS
-    assert {"nombre": "BOCA", "modelos": 0} in d["disponibles"]
+    assert {"nombre": "FÚTBOL ARGENTINO › BOCA", "modelos": 0} in d["disponibles"], "las subcategorías van con la de arriba"
     assert {"nombre": "FÚTBOL ARGENTINO", "modelos": 4} in d["disponibles"], "los publicados con esa categoría"
 
 

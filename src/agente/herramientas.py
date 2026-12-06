@@ -503,7 +503,11 @@ def _leer_mayorista() -> tuple[dict[int, dict[str, int]], bool] | None:
     import psycopg
 
     with psycopg.connect(dsn, connect_timeout=5) as conexion, conexion.cursor() as cursor:
-        cursor.execute("SELECT producto_id, talle, cantidad FROM mayorista_stock")
+        # Los modelos marcados en el panel como «no van al mayorista» no se ofrecen.
+        cursor.execute(
+            "SELECT producto_id, talle, cantidad FROM mayorista_stock"
+            " WHERE producto_id NOT IN (SELECT producto_id FROM mayorista_ignorados)"
+        )
         salida: dict[int, dict[str, int]] = {}
         for producto, talle, cantidad in cursor.fetchall():
             salida.setdefault(producto, {})[talle] = cantidad

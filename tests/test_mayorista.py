@@ -50,6 +50,7 @@ def cache_limpia():
     servidor._intentos.clear()
     servidor._categorias_cache.update(t=0.0, valor=None)
     servidor._web_cache.update(t=0.0, valor=None)
+    servidor._excluidos_cache.update(t=0.0, valor=None)
     yield
 
 

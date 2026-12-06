@@ -119,6 +119,8 @@ class Categoria(BaseModel):
     id: str = Field(min_length=1, max_length=30, pattern=r"^[a-z0-9_-]+$")
     nombre: str = Field(min_length=1, max_length=40)
     tiendanube: list[str] = Field(default=[], max_length=60)
+    # El id del filtro dentro del que va (p. ej. «Lisas» dentro de «Versión jugador»). Vacío: filtro principal.
+    padre: str = Field(default="", max_length=30)
 
 
 class GuardarCategorias(BaseModel):
@@ -310,9 +312,38 @@ def vista_de_producto(p: dict | None, id: int, filas: list[dict]) -> dict:
     }
 
 
+# Cómo se nombra una subcategoría de la tienda: «VERSION JUGADOR › CON DORSAL».
+SEPARADOR = " › "
+
+
+def ruta_de_categoria(c: dict, por_id: dict) -> str:
+    """El nombre de una categoría de la tienda con el de la de arriba, si es una subcategoría."""
+    propio = ((c.get("name") or {}).get("es") or "").strip()
+    padre = por_id.get(c.get("parent"))
+    nombre_padre = ((padre or {}).get("name") or {}).get("es") or ""
+    return f"{nombre_padre.strip()}{SEPARADOR}{propio}" if nombre_padre.strip() and propio else propio
+
+
+def nombres_en_la_tienda(producto: dict, por_id: dict | None = None) -> set[str]:
+    """Las categorías de la tienda de un modelo: cada nombre y, si es una subcategoría, también «PADRE › HIJA».
+
+    Así la «CON DORSAL» de Versión jugador y la de Retro van a filtros distintos. La de arriba se busca
+    entre las categorías del modelo (Tiendanube las asigna juntas) o en `por_id`.
+    """
+    cats = producto.get("categories") or []
+    todas = {**(por_id or {}), **{c.get("id"): c for c in cats}}
+    salida: set[str] = set()
+    for c in cats:
+        propio = ((c.get("name") or {}).get("es") or "").strip()
+        if propio:
+            salida.add(propio)
+            salida.add(ruta_de_categoria(c, todas))
+    return salida
+
+
 def categorias_del_producto(producto: dict, categorias: list[dict]) -> list[str]:
     """Los ids de los filtros de la web a los que pertenece un modelo, según sus categorías en la tienda."""
-    nombres = {(c.get("name") or {}).get("es") for c in producto.get("categories") or []}
+    nombres = nombres_en_la_tienda(producto)
     return [c["id"] for c in categorias if nombres & set(c.get("tiendanube") or [])]
 
 
@@ -804,20 +835,39 @@ def crear_router(
 
     @router.post("/tienda/ignorar")
     def tienda_ignorar(datos: UnModelo, usuario: str = Depends(usuario_actual)) -> dict:
-        """Un modelo de la tienda que no se quiere ofrecer: deja de aparecer como nuevo."""
-        if datos.producto in almacen_.incluidos():
-            raise HTTPException(409, "Ese modelo ya está en el mayorista: no se puede ignorar.")
+        """Un modelo de la tienda que no va al mayorista: no entra solo, no se ve en la web y el agente no lo ofrece.
+
+        Si ya estaba en el mayorista, sus filas de stock quedan guardadas (no se borra nada): solo deja de mostrarse.
+        """
         modelo = nombre(datos.producto)
         almacen_.ignorar(datos.producto, modelo)
         anotar(hist.lote_nuevo(), usuario, [{"accion": "ignorado", "producto_id": datos.producto, "producto": modelo, "talle": None, "antes": None, "despues": None}])
+        invalidar_cache()
         return {"ignorado": True, "nombre": modelo}
 
     @router.post("/tienda/restaurar")
     def tienda_restaurar(datos: UnModelo, usuario: str = Depends(usuario_actual)) -> dict:
-        """Vuelve a considerar un modelo ignorado: reaparece entre los nuevos."""
+        """Vuelve a ofrecer un modelo: si ya estaba en el mayorista reaparece en la web; si no, entra como nuevo."""
         almacen_.designorar(datos.producto)
         anotar(hist.lote_nuevo(), usuario, [{"accion": "restaurado", "producto_id": datos.producto, "producto": nombre(datos.producto), "talle": None, "antes": None, "despues": None}])
+        invalidar_cache()
         return {"restaurado": True}
+
+    @router.get("/tienda/modelos")
+    def tienda_modelos(usuario: str = Depends(usuario_actual)) -> dict:
+        """Todos los modelos de la tienda, para elegir cuáles no van al mayorista."""
+        productos = _productos_de_la_tienda(guardados=True)
+        incluidos = almacen_.incluidos()
+        ignorados = {i["producto_id"]: i for i in almacen_.ignorados()}
+        salida = [{"id": p["id"], "nombre": _nombre_de(p, p["id"]), "publicado": bool(p.get("published")),
+                   "incluido": p["id"] in incluidos, "excluido": p["id"] in ignorados}
+                  for p in productos if p.get("published") or p["id"] in incluidos or p["id"] in ignorados]
+        # Un excluido que ya no está en la tienda igual se lista, para poder sacarlo de la lista.
+        vistos = {m["id"] for m in salida}
+        salida += [{"id": i, "nombre": d["nombre"], "publicado": False, "incluido": i in incluidos, "excluido": True}
+                   for i, d in ignorados.items() if i not in vistos]
+        salida.sort(key=lambda m: m["nombre"].lower())
+        return {"modelos": salida}
 
     @router.get("/tienda/categorias")
     def tienda_categorias(usuario: str = Depends(usuario_actual)) -> dict:
@@ -827,24 +877,42 @@ def crear_router(
         except tn.ErrorDeTiendanube as e:
             raise HTTPException(502, str(e)) from None
         productos = _productos_de_la_tienda(guardados=True)
+        por_id = {c.get("id"): c for c in de_la_tienda}
         modelos: dict[str, int] = {}
         for p in productos:
             if not p.get("published"):
                 continue
-            for n in {(c.get("name") or {}).get("es") for c in p.get("categories") or []} - {None, ""}:
+            for n in nombres_en_la_tienda(p, por_id):
                 modelos[n] = modelos.get(n, 0) + 1
-        nombres_tn = sorted({(c.get("name") or {}).get("es", "") for c in de_la_tienda} - {""}, key=str.lower)
-        return {"categorias": _categorias_actuales(), "disponibles": [{"nombre": n, "modelos": modelos.get(n, 0)} for n in nombres_tn]}
+        # Las subcategorías van con el nombre de la de arriba («RETRO › LISAS»): el nombre solo sería ambiguo.
+        nombres_tn = {ruta_de_categoria(c, por_id) for c in de_la_tienda} - {""}
+        # Un filtro guardado con el nombre solo de una subcategoría («CON DORSAL») sigue andando: se lista también.
+        usados = {n for c in _categorias_actuales() for n in c.get("tiendanube") or []}
+        nombres_tn |= {((c.get("name") or {}).get("es") or "").strip() for c in de_la_tienda} & usados
+        nombres_tn = sorted(nombres_tn, key=str.lower)
+        return {"categorias": _categorias_actuales(),
+                "disponibles": [{"nombre": n, "modelos": modelos.get(n, 0)} for n in nombres_tn]}
 
     @router.put("/tienda/categorias")
     def tienda_guardar_categorias(datos: GuardarCategorias, usuario: str = Depends(usuario_actual)) -> dict:
         ids = [c.id for c in datos.categorias]
-        nombres_c = [c.nombre.strip().lower() for c in datos.categorias]
+        # Dos filtros se pueden llamar igual si están dentro de filtros distintos («Lisas» en Jugador y en Retro).
+        nombres_c = [(c.padre, c.nombre.strip().lower()) for c in datos.categorias]
         if len(set(ids)) != len(ids) or len(set(nombres_c)) != len(nombres_c):
             raise HTTPException(422, "Hay dos filtros con el mismo nombre.")
         if any(not c.nombre.strip() for c in datos.categorias):
             raise HTTPException(422, "Todos los filtros necesitan un nombre.")
-        limpias = [{"id": c.id, "nombre": " ".join(c.nombre.split()), "tiendanube": list(dict.fromkeys(n.strip() for n in c.tiendanube if n.strip()))} for c in datos.categorias]
+        por_id_c = {c.id: c for c in datos.categorias}
+        for c in datos.categorias:
+            if not c.padre:
+                continue
+            arriba = por_id_c.get(c.padre)
+            if arriba is None or c.padre == c.id:
+                raise HTTPException(422, f"«{c.nombre}» va dentro de un filtro que no existe.")
+            if arriba.padre:
+                raise HTTPException(422, f"«{c.nombre}» va dentro de «{arriba.nombre}», que ya va dentro de otro: solo hay un nivel.")
+        limpias = [{"id": c.id, "nombre": " ".join(c.nombre.split()), "tiendanube": list(dict.fromkeys(n.strip() for n in c.tiendanube if n.strip())),
+                    **({"padre": c.padre} if c.padre else {})} for c in datos.categorias]
         almacen_.guardar_config("categorias", limpias)
         anotar(hist.lote_nuevo(), usuario, [{"accion": "config", "producto_id": 0, "producto": "Filtros de la web", "talle": ", ".join(c["nombre"] for c in limpias)[:200], "antes": None, "despues": len(limpias)}])
         invalidar_cache()

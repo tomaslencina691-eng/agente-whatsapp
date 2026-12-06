@@ -328,6 +328,7 @@ body.en-obra { overflow: hidden; }
 <main class="catalogo" id="catalogo"><div class="wrap">
   <div class="filtros">
     <div class="fila" id="filaCat"><span class="etiqueta">Categoría</span></div>
+    <div class="fila" id="filaSub" hidden><span class="etiqueta">Tipo</span></div>
     <div class="fila" id="filaVer"><span class="etiqueta">Versión</span></div>
     <div class="fila"><span class="etiqueta">Buscar</span><input class="buscar" id="q" type="search" placeholder="Boca, Barcelona, retro..." autocomplete="off"></div>
   </div>
@@ -391,7 +392,9 @@ const $ = (id) => document.getElementById(id);
 const peso = (n) => "$" + n.toLocaleString("es-AR");
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 let PRODUCTOS = [], porId = new Map();
-let filtroCat = "todas", filtroVer = "todas", texto = "";
+let filtroCat = "todas", filtroSub = "todas", filtroVer = "todas", texto = "";
+/* Las subcategorías de cada filtro principal (Lisas / Con dorsal dentro de Versión jugador o Retro). */
+let SUBS = {};
 let pedido = {}; // id -> { "M": 2, "L": 1 }
 let editando = null, borrador = {};
 let datosGuardados = { nombre: "", negocio: "", notas: "", dni: "", provincia: "", ciudad: "", cp: "", direccion: "", email: "", transporte: "" };
@@ -482,8 +485,9 @@ const porCategoria = (p) => p.cats.map((c) => NOMBRE_CAT[c]).filter(Boolean).joi
 const etiquetaDe = (p) => (CFG.filtroVersion ? nombreVersion(p.version) : porCategoria(p));
 const etiquetaCorta = (p) => (CFG.filtroVersion ? (p.version === "jugador" ? "Jugador" : "Fan") : p.cats.map((c) => NOMBRE_CAT[c]).filter(Boolean).join(" / "));
 
-function pasa(p, cat, ver, q) {
+function pasa(p, cat, ver, q, sub = "todas") {
   if (cat !== "todas" && !p.cats.includes(cat)) return false;
+  if (sub !== "todas" && !p.cats.includes(sub)) return false;
   if (CFG.filtroVersion && ver !== "todas" && p.version !== ver) return false;
   if (q && !p.nombre.toLowerCase().includes(q)) return false;
   return true;
@@ -500,9 +504,12 @@ function chips(contenedor, lista, actual, alElegir, contar) {
 }
 function armarFiltros() {
   $("filaVer").hidden = !CFG.filtroVersion;
-  ["filaCat", "filaVer"].forEach((id) => [...$(id).querySelectorAll(".chip")].forEach((c) => c.remove()));
-  chips($("filaCat"), CATS, filtroCat, (k) => { filtroCat = k; refrescar(); }, (k) => PRODUCTOS.filter((p) => pasa(p, k, filtroVer, texto)).length);
-  if (CFG.filtroVersion) chips($("filaVer"), VERS, filtroVer, (k) => { filtroVer = k; refrescar(); }, (k) => PRODUCTOS.filter((p) => pasa(p, filtroCat, k, texto)).length);
+  ["filaCat", "filaSub", "filaVer"].forEach((id) => [...$(id).querySelectorAll(".chip")].forEach((c) => c.remove()));
+  chips($("filaCat"), CATS, filtroCat, (k) => { filtroCat = k; filtroSub = "todas"; refrescar(); }, (k) => PRODUCTOS.filter((p) => pasa(p, k, filtroVer, texto)).length);
+  const subs = SUBS[filtroCat] || [];
+  $("filaSub").hidden = !subs.length;
+  if (subs.length) chips($("filaSub"), [["todas", "Todas"], ...subs], filtroSub, (k) => { filtroSub = k; refrescar(); }, (k) => PRODUCTOS.filter((p) => pasa(p, filtroCat, filtroVer, texto, k)).length);
+  if (CFG.filtroVersion) chips($("filaVer"), VERS, filtroVer, (k) => { filtroVer = k; refrescar(); }, (k) => PRODUCTOS.filter((p) => pasa(p, filtroCat, k, texto, filtroSub)).length);
 }
 function tarjeta(p) {
   const n = unidadesDe(p.id);
@@ -522,7 +529,7 @@ function tarjeta(p) {
     </div></article>`;
 }
 function pintarGrilla() {
-  const lista = PRODUCTOS.filter((p) => pasa(p, filtroCat, filtroVer, texto));
+  const lista = PRODUCTOS.filter((p) => pasa(p, filtroCat, filtroVer, texto, filtroSub));
   $("grilla").innerHTML = lista.map(tarjeta).join("");
   $("vacio").hidden = lista.length > 0 || PRODUCTOS.length === 0;
   $("cuenta").textContent = PRODUCTOS.length ? `${lista.length} ${lista.length === 1 ? "modelo" : "modelos"} con stock` : "";
@@ -905,7 +912,11 @@ function aplicarNegocio(d) {
   let host = ""; try { host = new URL(d.tiendaUrl).host.replace(/^www\./, ""); } catch (e) {}
   $("pieMarca").innerHTML = `${esc(marca)} Mayorista.` + (host ? ` ¿Comprás para vos? <a href="${esc(d.tiendaUrl)}" target="_blank" rel="noopener">${esc(host)}</a>` : "")
     + (/^https?:\/\//i.test(d.instagram || "") ? ` · <a href="${esc(d.instagram)}" target="_blank" rel="noopener">Instagram</a>` : "");
-  CATS = [["todas", "Todas"], ...(d.categorias || []).map((c) => [c.id, c.nombre])];
+  const cats = d.categorias || [];
+  const principales = new Set(cats.filter((c) => !c.padre).map((c) => c.id));
+  CATS = [["todas", "Todas"], ...cats.filter((c) => !c.padre).map((c) => [c.id, c.nombre])];
+  SUBS = {};
+  cats.filter((c) => c.padre && principales.has(c.padre)).forEach((c) => (SUBS[c.padre] = SUBS[c.padre] || []).push([c.id, c.nombre]));
   NOMBRE_CAT = Object.fromEntries((d.categorias || []).map((c) => [c.id, c.nombre]));
   CONDICIONES = d.condiciones || "";
 }

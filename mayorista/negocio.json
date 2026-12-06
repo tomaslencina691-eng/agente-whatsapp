@@ -345,6 +345,45 @@
       ]
     },
     {
+      "id": "jugador-lisa",
+      "nombre": "Lisas",
+      "padre": "jugador",
+      "tiendanube": [
+        "VERSION JUGADOR › LISAS"
+      ]
+    },
+    {
+      "id": "jugador-dorsal",
+      "nombre": "Con dorsal",
+      "padre": "jugador",
+      "tiendanube": [
+        "VERSION JUGADOR › CON DORSAL"
+      ]
+    },
+    {
+      "id": "retro",
+      "nombre": "Retro",
+      "tiendanube": [
+        "RETRO"
+      ]
+    },
+    {
+      "id": "retro-lisa",
+      "nombre": "Lisas",
+      "padre": "retro",
+      "tiendanube": [
+        "RETRO › LISAS"
+      ]
+    },
+    {
+      "id": "retro-dorsal",
+      "nombre": "Con dorsal",
+      "padre": "retro",
+      "tiendanube": [
+        "RETRO › CON DORSAL"
+      ]
+    },
+    {
       "id": "g5",
       "nombre": "G5",
       "tiendanube": [
@@ -359,31 +398,10 @@
       ]
     },
     {
-      "id": "retro",
-      "nombre": "Retro",
-      "tiendanube": [
-        "RETRO"
-      ]
-    },
-    {
       "id": "shorts",
       "nombre": "Shorts",
       "tiendanube": [
         "SHORTS"
-      ]
-    },
-    {
-      "id": "original",
-      "nombre": "Original",
-      "tiendanube": [
-        "ORIGINAL"
-      ]
-    },
-    {
-      "id": "dorsal",
-      "nombre": "Con dorsal",
-      "tiendanube": [
-        "CON DORSAL"
       ]
     }
   ],
@@ -408,5 +426,35 @@
   "cierre": "Despachamos en hasta 48 hs por Vía Cargo o Correo Argentino.",
   "pie": "",
   "whatsappAlterno": "5493562674486",
-  "enviosActualizados": "2026-11-26"
+  "enviosActualizados": "2026-11-26",
+  "noVanAlMayorista": [
+    {
+      "id": 385072401,
+      "nombre": "Como azul – Versión Jugador (Como titular)"
+    },
+    {
+      "id": 385072432,
+      "nombre": "Como blanca – Versión Jugador (Como suplente)"
+    },
+    {
+      "id": 378765233,
+      "nombre": "Boca titular 26/27 (Paredes y Merentiel)"
+    },
+    {
+      "id": 385072366,
+      "nombre": "Boca alternativa manga larga – Versión Jugador"
+    },
+    {
+      "id": 385072414,
+      "nombre": "Atlético alternativa 26/27 – Versión Jugador (Julián Álvarez)"
+    },
+    {
+      "id": 385072389,
+      "nombre": "Real Madrid titular manga larga – Versión Jugador"
+    },
+    {
+      "id": 385072377,
+      "nombre": "River titular manga larga – Versión Jugador"
+    }
+  ]
 }

@@ -150,6 +150,24 @@ def categorias_vigentes() -> list[dict]:
     return valor
 
 
+_excluidos_cache: dict = {"t": 0.0, "valor": None}
+
+
+def excluidos() -> set[int]:
+    """Los modelos que no van al mayorista (se marcan en el panel). Se guardan 15 segundos."""
+    if _almacen is None:
+        return set()
+    if _excluidos_cache["valor"] is not None and time.time() - _excluidos_cache["t"] < 15:
+        return _excluidos_cache["valor"]
+    try:
+        valor = {i["producto_id"] for i in _almacen.ignorados()}
+    except Exception:  # noqa: BLE001
+        log.warning("No se pudieron leer los modelos excluidos: se usan los últimos conocidos.")
+        return _excluidos_cache["valor"] if _excluidos_cache["valor"] is not None else set()
+    _excluidos_cache.update(t=time.time(), valor=valor)
+    return valor
+
+
 def categorias_de(producto: dict) -> list[str]:
     """Los ids de categoría del negocio a los que pertenece."""
     return admin.categorias_del_producto(producto, categorias_vigentes())
@@ -333,6 +351,8 @@ def _catalogo_actual() -> list[dict]:
     _actualizar_si_hace_falta()
     stock = stock_por_modelo(_almacen.filas()) if _almacen is not None else None
     catalogo = armar_catalogo(_cache["productos"], stock)[0]
+    fuera = excluidos()
+    catalogo = [p for p in catalogo if p["id"] not in fuera]
     lineas = web_vigente()["lineas"]
     de_la_tienda = {p["id"]: p for p in _cache["productos"] or []}
     for p in catalogo:
@@ -370,6 +390,38 @@ def _invalidar_cache() -> None:
     _categorias_cache["valor"] = None
     _web_cache["t"] = 0.0
     _web_cache["valor"] = None
+    _excluidos_cache["t"] = 0.0
+    _excluidos_cache["valor"] = None
+
+
+# Los filtros que traía negocio.json antes de las subcategorías Lisas / Con dorsal: si en la base quedaron
+# guardados tal cual, se reemplazan por los nuevos (si alguien los cambió desde el panel, no se tocan).
+_FILTROS_VIEJOS = {"jugador", "g5", "fan", "retro", "shorts", "original", "dorsal"}
+
+
+def _ajustes_iniciales() -> None:
+    """Una sola vez por cambio: lo que negocio.json trae para la base (modelos excluidos, filtros nuevos)."""
+    if _almacen is None:
+        return
+    try:
+        hechos = _almacen.config("ajustes_iniciales") or {}
+        nuevos = dict(hechos)
+        if "noVanAlMayorista" not in hechos:
+            ya = {i["producto_id"] for i in _almacen.ignorados()}
+            for m in NEGOCIO.get("noVanAlMayorista") or []:
+                if int(m["id"]) not in ya:
+                    _almacen.ignorar(int(m["id"]), str(m.get("nombre") or f"Modelo {m['id']}"))
+            nuevos["noVanAlMayorista"] = True
+        if "subcategorias" not in hechos:
+            guardadas = _almacen.config("categorias")
+            if guardadas is not None and {c.get("id") for c in guardadas} == _FILTROS_VIEJOS:
+                _almacen.guardar_config("categorias", CATEGORIAS)
+            nuevos["subcategorias"] = True
+        if nuevos != hechos:
+            _almacen.guardar_config("ajustes_iniciales", nuevos)
+            _invalidar_cache()
+    except Exception:  # noqa: BLE001
+        log.exception("No se pudieron aplicar los ajustes iniciales de negocio.json")
 
 
 def _cargar_stock_inicial() -> None:
@@ -486,6 +538,7 @@ async def _vida(_app: FastAPI):
     vigilante = vigilante_de_pagos = sumador = None
     if _almacen:
         _almacen.preparar()
+        _ajustes_iniciales()
         if CARGAR_STOCK_INICIAL:
             _cargar_stock_inicial()
         vigilante = asyncio.create_task(_vigilar_la_tienda())
@@ -592,7 +645,8 @@ def api_catalogo(response: Response) -> dict:
         "cuentaPago": w["cuentaPago"],
         "marca": w["marca"],
         "tiendaUrl": w["tiendaUrl"] if w["tiendaUrl"].lower().startswith(("http://", "https://")) else "",
-        "categorias": [{"id": c["id"], "nombre": c["nombre"]} for c in categorias_vigentes()],
+        # Con «padre», el filtro va dentro de otro (Lisas / Con dorsal dentro de Versión jugador o Retro).
+        "categorias": [{"id": c["id"], "nombre": c["nombre"], **({"padre": c["padre"]} if c.get("padre") else {})} for c in categorias_vigentes()],
         # False: la web no muestra el filtro "Versión jugador / fan" (se deduce del
         # nombre) y usa solo las categorías de la tienda.
         "filtroVersion": w["filtroVersion"],
