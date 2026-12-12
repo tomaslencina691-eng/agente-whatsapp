@@ -11,7 +11,10 @@
 <link rel="manifest" href="site.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sofia+Sans+Extra+Condensed:wght@600;700;800&display=swap">
+<!-- Las tipografías se cargan sin frenar la página: si Google no responde (una red que lo bloquea o lo hace lento),
+     la web se ve igual con la letra del sistema en vez de quedar en negro. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sofia+Sans+Extra+Condensed:wght@600;700;800&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sofia+Sans+Extra+Condensed:wght@600;700;800&display=swap"></noscript>
 <style>
 /* Identidad de simplementefutbol.online: negro, verde cancha, titulares condensados en mayúscula.
    Layout: banda verde, header negro, hero con círculo de mediocampo, carteles de precio blancos,
