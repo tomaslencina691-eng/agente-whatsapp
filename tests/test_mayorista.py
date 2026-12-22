@@ -236,6 +236,59 @@ def test_una_foto_que_no_existe_da_404(cliente, monkeypatch):
     assert cliente.get("/img/1/9").status_code == 404
 
 
+def test_si_no_hay_foto_chica_se_usa_la_original(cliente, monkeypatch):
+    servidor._cache["t"] = 0.0
+    monkeypatch.setattr(servidor, "_traer_productos", lambda: [producto()])
+    pedidas = []
+
+    def bajar(url):
+        pedidas.append(url)
+        if url.endswith("-480-0.webp"):
+            raise OSError("HTTP Error 403: Forbidden")
+        return b"original"
+
+    monkeypatch.setattr(servidor.tn, "bajar_foto", bajar)
+    r = cliente.get("/img/1/1")
+
+    assert r.status_code == 200
+    assert r.content == b"original"
+    assert r.headers["content-type"] == "image/png"  # la de prueba es .png
+    assert len(pedidas) == 2 and not pedidas[1].endswith("-480-0.webp")
+
+
+def test_tiendanube_con_error_500_se_reintenta_solo_al_leer(monkeypatch):
+    import io
+    import urllib.error
+
+    tn = servidor.tn
+    monkeypatch.setattr(tn, "TIENDA", "1")
+    monkeypatch.setattr(tn, "TOKEN", "x")
+    monkeypatch.setattr(tn.time, "sleep", lambda s: None)
+    llamadas = []
+
+    class Respuesta(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def abrir(pedido, timeout=None):
+        llamadas.append(pedido.get_method())
+        if len(llamadas) == 1:
+            raise urllib.error.HTTPError(pedido.full_url, 500, "error", {}, io.BytesIO(b'{"code": 500}'))
+        return Respuesta(b"[]")
+
+    monkeypatch.setattr(tn.urllib.request, "urlopen", abrir)
+    assert tn.pedir("GET", "/products") == []
+    assert llamadas == ["GET", "GET"]
+
+    llamadas.clear()
+    with pytest.raises(tn.ErrorDeTiendanube):
+        tn.pedir("POST", "/products/1/variants/stock", {"action": "variation", "value": -1, "id": 2})
+    assert llamadas == ["POST"]  # una escritura no se repite: podría descontar dos veces
+
+
 def test_la_pagina_y_la_salud_responden(cliente):
     assert cliente.get("/salud").json() == {"estado": "ok"}
     r = cliente.get("/")

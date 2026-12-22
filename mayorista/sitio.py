@@ -239,13 +239,19 @@ def _clave_de_talle(talle: str) -> tuple[int, str]:
     return (ORDEN_DE_TALLES.index(base) if base in ORDEN_DE_TALLES else 99, talle)
 
 
+# La foto original de cada miniatura: a veces Tiendanube no genera la chica (da 403) y se usa la grande.
+_original_de: dict[str, str] = {}
+
+
 def _fotos_de(p: dict) -> list[str]:
     fotos = []
     for imagen in sorted(p.get("images") or [], key=lambda i: i.get("position") or 0)[:2]:
         src = imagen.get("src") or ""
         if src:
             # 480 px alcanza para la grilla y pesa unos 40 KB.
-            fotos.append(re.sub(r"-\d+-\d+\.(png|jpe?g|webp)$", "-480-0.webp", src))
+            chica = re.sub(r"-\d+-\d+\.(png|jpe?g|webp)$", "-480-0.webp", src)
+            _original_de[chica] = src
+            fotos.append(chica)
     return fotos
 
 
@@ -793,12 +799,20 @@ def imagen(producto: int, n: int) -> Response:
     if n < 1 or n > len(urls):
         raise HTTPException(404, "No existe esa foto")
     url = urls[n - 1]
+    tipo = "image/webp"
     try:
         contenido = tn.bajar_foto(url)
     except Exception as e:  # noqa: BLE001
-        log.warning("No se pudo bajar la foto %s: %s", url, e)
-        raise HTTPException(502, "No se pudo cargar la foto") from None
-    return Response(contenido, media_type="image/webp", headers={"Cache-Control": "public, max-age=86400"})
+        original = _original_de.get(url)
+        try:
+            if not original or original == url:
+                raise e
+            contenido = tn.bajar_foto(original)
+            tipo = "image/png" if original.lower().endswith(".png") else "image/jpeg"
+        except Exception as e2:  # noqa: BLE001
+            log.warning("No se pudo bajar la foto %s: %s", url, e2)
+            raise HTTPException(502, "No se pudo cargar la foto") from None
+    return Response(contenido, media_type=tipo, headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/logo.webp")

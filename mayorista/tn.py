@@ -63,6 +63,11 @@ def pedir(metodo: str, ruta: str, cuerpo: list | dict | None = None, reintentos:
             if e.code == 429 and intento < reintentos:
                 time.sleep(2 * (intento + 1))
                 continue
+            # Un error de su lado (500, 502...) suele ser de un momento: las lecturas se reintentan.
+            # Las escrituras no: si el cambio llegó a aplicarse, repetirlo descontaría dos veces.
+            if e.code >= 500 and metodo == "GET" and intento < reintentos:
+                time.sleep(2 * (intento + 1))
+                continue
             raise ErrorDeTiendanube(f"Tiendanube devolvió {e.code} en {metodo} {ruta}: {detalle}") from None
         except (urllib.error.URLError, TimeoutError) as e:
             if intento < reintentos:
